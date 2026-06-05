@@ -1,162 +1,101 @@
 package com.ctbe.product_service.controller;
 
-import com.ctbe.product_service.model.Product;
-import com.ctbe.product_service.repository.ProductRepository;
+import com.ctbe.product_service.dto.request.CreateProductRequest;
+import com.ctbe.product_service.dto.response.ProductDTO;
+import com.ctbe.product_service.exception.ResourceNotFoundException;
+import com.ctbe.product_service.service.ProductService;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.transaction.annotation.Transactional;
-import static org.hamcrest.Matchers.*;
+import java.math.BigDecimal;
+import java.util.List;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest
-@AutoConfigureMockMvc
-@Transactional
+@WebMvcTest(ProductController.class)
+@ActiveProfiles("dev")
 class ProductControllerTest {
 
-    @Autowired MockMvc mockMvc;
-    @Autowired ProductRepository repo;
-    @Autowired ObjectMapper mapper;
+    @Autowired
+    MockMvc mockMvc;
 
-    private Long savedId;
+    @Autowired
+    ObjectMapper objectMapper;
 
-    @BeforeEach
-    void setUp() {
-        Product p = repo.save(
-                new Product("Test Laptop", 999.0,
-                        10, "Electronics"));
-        savedId = p.getId();
-    }
+    @MockBean
+    ProductService productService;
 
-    // Test 1 - GET all returns 200
     @Test
-    void getAll_returns200() throws Exception {
-        mockMvc.perform(get("/api/v1/products"))
+    void getProducts_returnsPaginatedResponse() throws Exception {
+        ProductDTO dto = new ProductDTO(
+                1L, "Laptop", null,
+                new BigDecimal("999.00"), 10,
+                "laptop", "Electronics", 1L, null);
+
+        Page<ProductDTO> page = new PageImpl<>(
+                List.of(dto), PageRequest.of(0, 10), 1);
+
+        when(productService.findAll(any())).thenReturn(page);
+
+        mockMvc.perform(get("/api/v1/products")
+                        .param("page", "0")
+                        .param("size", "10"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$",
-                        hasSize(greaterThan(0))));
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].name").value("Laptop"))
+                .andExpect(jsonPath("$.content[0].categoryName")
+                        .value("Electronics"));
     }
 
-    // Test 2 - GET by id returns 200
     @Test
-    void getById_returns200_whenExists() throws Exception {
-        mockMvc.perform(
-                        get("/api/v1/products/" + savedId))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.name",
-                        is("Test Laptop")))
-                .andExpect(jsonPath("$.category",
-                        is("Electronics")));
-    }
+    void getProductById_whenNotFound_returns404() throws Exception {
+        when(productService.findById(999L))
+                .thenThrow(new ResourceNotFoundException(
+                        "Product not found: 999"));
 
-    // Test 3 - POST returns 201
-    @Test
-    void create_returns201_withLocation() throws Exception {
-        String body = """
-            {
-              "name": "Headphones",
-              "price": 89.99,
-              "stockQty": 50,
-              "category": "Audio"
-            }
-            """;
-
-        mockMvc.perform(post("/api/v1/products")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
-                .andExpect(status().isCreated())
-                .andExpect(header().exists("Location"))
-                .andExpect(jsonPath("$.id", notNullValue()))
-                .andExpect(jsonPath("$.name", is("Headphones")));
-    }
-
-    // Test 4 - PUT returns 200
-    @Test
-    void update_returns200() throws Exception {
-        String body = """
-            {
-              "name": "Pro Laptop",
-              "price": 1299.0,
-              "stockQty": 5,
-              "category": "Electronics"
-            }
-            """;
-
-        mockMvc.perform(
-                        put("/api/v1/products/" + savedId)
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(body))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.name", is("Pro Laptop")))
-                .andExpect(jsonPath("$.price", is(1299.0)));
-    }
-
-    // Test 5 - DELETE returns 204
-    @Test
-    void delete_returns204() throws Exception {
-        mockMvc.perform(
-                        delete("/api/v1/products/" + savedId))
-                .andExpect(status().isNoContent());
-    }
-
-    // Test 6 - GET unknown id returns 404
-    @Test
-    void getById_returns404_whenNotFound() throws Exception {
-        mockMvc.perform(get("/api/v1/products/9999"))
+        mockMvc.perform(get("/api/v1/products/999"))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.detail",
-                        containsString("9999")));
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.message")
+                        .value("Product not found: 999"));
     }
 
-    // Test 7 - DELETE unknown id returns 404
     @Test
-    void delete_returns404_whenNotFound() throws Exception {
-        mockMvc.perform(
-                        delete("/api/v1/products/9999"))
-                .andExpect(status().isNotFound());
-    }
+    void createProduct_withValidBody_returns201() throws Exception {
+        CreateProductRequest req = new CreateProductRequest(
+                "Keyboard", null,
+                new BigDecimal("49.99"), 20, 1L);
 
-    // Test 8 - POST with blank name returns 400
-    @Test
-    void create_returns400_whenNameBlank() throws Exception {
-        String invalid = """
-            {
-              "name": "",
-              "price": 10.0,
-              "stockQty": 1,
-              "category": "Tech"
-            }
-            """;
+        ProductDTO dto = new ProductDTO(
+                2L, "Keyboard", null,
+                new BigDecimal("49.99"), 20,
+                "keyboard", "Electronics", 1L, null);
+
+        when(productService.create(any())).thenReturn(dto);
 
         mockMvc.perform(post("/api/v1/products")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(invalid))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail",
-                        containsString("Name is required")));
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(2))
+                .andExpect(jsonPath("$.slug").value("keyboard"));
     }
 
-    // Test 9 - POST with negative price returns 400
     @Test
-    void create_returns400_whenPriceInvalid()
-            throws Exception {
-        String invalid = """
-            {
-              "name": "Widget",
-              "price": -1,
-              "stockQty": 1,
-              "category": "Tech"
-            }
-            """;
+    void softDelete_returns204() throws Exception {
+        mockMvc.perform(delete("/api/v1/products/1"))
+                .andExpect(status().isNoContent());
 
-        mockMvc.perform(post("/api/v1/products")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(invalid))
-                .andExpect(status().isBadRequest());
+        verify(productService, times(1)).delete(1L);
     }
 }

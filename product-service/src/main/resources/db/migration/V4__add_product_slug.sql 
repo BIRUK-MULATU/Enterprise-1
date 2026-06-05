@@ -1,0 +1,10 @@
+-- Add slug column
+ALTER TABLE products ADD COLUMN slug VARCHAR(255);
+
+-- Backfill with simple lowercase name
+UPDATE products SET slug = lower(name);
+
+-- Add NOT NULL constraint
+ALTER TABLE products ALTER COLUMN slug SET NOT NULL;
+
+CREATE UNIQUE INDEX idx_products_slug ON products(slug);

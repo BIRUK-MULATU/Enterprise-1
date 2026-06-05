@@ -1,9 +1,12 @@
 package com.ctbe.product_service.dto;
 
 import jakarta.validation.constraints.*;
+import lombok.Getter;
 
+@Getter
 public class ProductRequest {
 
+    // Getters
     @NotBlank(message = "Name is required")
     private String name;
 
@@ -17,12 +20,6 @@ public class ProductRequest {
 
     @NotBlank(message = "Category is required")
     private String category;
-
-    // Getters
-    public String getName()    { return name; }
-    public double getPrice()   { return price; }
-    public int getStockQty()   { return stockQty; }
-    public String getCategory(){ return category; }
 
     // Setters
     public void setName(String n)     { this.name = n; }

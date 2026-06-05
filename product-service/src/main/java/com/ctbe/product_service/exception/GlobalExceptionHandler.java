@@ -7,32 +7,29 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation
         .ResponseEntityExceptionHandler;
-import java.net.URI;
+
+import java.util.HashMap;
+import java.util.Map;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler
         extends ResponseEntityExceptionHandler {
 
-    // Handles 404 - product not found
+    // 404 - resource not found
     @ExceptionHandler(ResourceNotFoundException.class)
-    public ProblemDetail handleNotFound(
+    public ResponseEntity<Map<String, Object>> handleNotFound(
             ResourceNotFoundException ex) {
 
-        ProblemDetail problem = ProblemDetail
-                .forStatusAndDetail(
-                        HttpStatus.NOT_FOUND,
-                        ex.getMessage());
+        Map<String, Object> body = new HashMap<>();
+        body.put("status", 404);
+        body.put("message", ex.getMessage());
 
-        problem.setType(URI.create(
-                "https://api.example.com/errors/not-found"));
-        problem.setTitle("Resource Not Found");
-        return problem;
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(body);
     }
 
-    // Handles 400 - validation failed
+    // 400 - validation failed
     @Override
-    protected ResponseEntity<Object>
-    handleMethodArgumentNotValid(
+    protected ResponseEntity<Object> handleMethodArgumentNotValid(
             MethodArgumentNotValidException ex,
             HttpHeaders headers,
             HttpStatusCode status,
@@ -45,14 +42,10 @@ public class GlobalExceptionHandler
                 .findFirst()
                 .orElse("Validation failed");
 
-        ProblemDetail problem = ProblemDetail
-                .forStatusAndDetail(
-                        HttpStatus.BAD_REQUEST,
-                        detail);
+        Map<String, Object> body = new HashMap<>();
+        body.put("status", 400);
+        body.put("message", detail);
 
-        problem.setType(URI.create(
-                "https://api.example.com/errors/validation"));
-        problem.setTitle("Validation Error");
-        return ResponseEntity.badRequest().body(problem);
+        return ResponseEntity.badRequest().body(body);
     }
 }

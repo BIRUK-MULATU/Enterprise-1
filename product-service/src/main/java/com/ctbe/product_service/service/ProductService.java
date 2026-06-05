@@ -1,83 +1,104 @@
 package com.ctbe.product_service.service;
 
-import com.ctbe.product_service.dto.ProductRequest;
-import com.ctbe.product_service.dto.ProductResponse;
+import com.ctbe.product_service.dto.request.CreateProductRequest;
+import com.ctbe.product_service.dto.response.ProductDTO;
 import com.ctbe.product_service.exception.ResourceNotFoundException;
+import com.ctbe.product_service.mapper.ProductMapper;
+import com.ctbe.product_service.model.Category;
 import com.ctbe.product_service.model.Product;
+import com.ctbe.product_service.repository.CategoryRepository;
 import com.ctbe.product_service.repository.ProductRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import java.math.BigDecimal;
 import java.util.List;
 
 @Service
+@Transactional
 public class ProductService {
 
-    private final ProductRepository repo;
+    private final ProductRepository productRepo;
+    private final CategoryRepository categoryRepo;
+    private final ProductMapper mapper;
 
-    public ProductService(ProductRepository repo) {
-        this.repo = repo;
+    public ProductService(ProductRepository productRepo,
+                          CategoryRepository categoryRepo,
+                          ProductMapper mapper) {
+        this.productRepo = productRepo;
+        this.categoryRepo = categoryRepo;
+        this.mapper = mapper;
     }
 
-    // GET all products
-    public List<ProductResponse> findAll() {
-        return repo.findAll()
-                .stream()
-                .map(this::toResponse)
+    // Create new product
+    public ProductDTO create(CreateProductRequest req) {
+        Category cat = categoryRepo.findById(req.categoryId())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Category not found: " + req.categoryId()));
+
+        Product p = new Product();
+        p.setName(req.name());
+        p.setDescription(req.description());
+        p.setPrice(req.price());
+        p.setStock(req.stock());
+        p.setSlug(slugify(req.name()));
+        p.setCategory(cat);
+
+        return mapper.toDTO(productRepo.save(p));
+    }
+
+    // Get all products paginated
+    @Transactional(readOnly = true)
+    public Page<ProductDTO> findAll(Pageable pageable) {
+        return productRepo.findAllWithCategory(pageable)
+                .map(mapper::toDTO);
+    }
+
+    // Get one product by ID
+    @Transactional(readOnly = true)
+    public ProductDTO findById(Long id) {
+        return productRepo.findById(id)
+                .map(mapper::toDTO)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Product not found: " + id));
+    }
+
+    // Get one product by slug
+    @Transactional(readOnly = true)
+    public ProductDTO findBySlug(String slug) {
+        return productRepo.findBySlug(slug)
+                .map(mapper::toDTO)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Product not found: " + slug));
+    }
+
+    // Search by keyword and optional max price
+    @Transactional(readOnly = true)
+    public List<ProductDTO> search(String keyword, BigDecimal maxPrice) {
+        List<Product> results = (keyword != null && !keyword.isBlank())
+                ? productRepo.searchByKeyword(keyword)
+                : productRepo.findAll();
+
+        return results.stream()
+                .filter(p -> maxPrice == null ||
+                        p.getPrice().compareTo(maxPrice) <= 0)
+                .map(mapper::toDTO)
                 .toList();
     }
 
-    // GET one product by id
-    public ProductResponse findById(Long id) {
-        return toResponse(
-                repo.findById(id)
-                        .orElseThrow(() ->
-                                new ResourceNotFoundException(id)));
-    }
-
-    // POST - create new product
-    public ProductResponse create(ProductRequest req) {
-        return toResponse(repo.save(toEntity(req)));
-    }
-
-    // PUT - update existing product
-    public ProductResponse update(Long id,
-                                  ProductRequest req) {
-        Product existing = repo.findById(id)
-                .orElseThrow(() ->
-                        new ResourceNotFoundException(id));
-
-        existing.setName(req.getName());
-        existing.setPrice(req.getPrice());
-        existing.setStockQty(req.getStockQty());
-        existing.setCategory(req.getCategory());
-
-        return toResponse(repo.save(existing));
-    }
-
-    // DELETE - delete a product
+    // Soft delete
     public void delete(Long id) {
-        if (!repo.existsById(id))
-            throw new ResourceNotFoundException(id);
-        repo.deleteById(id);
+        Product p = productRepo.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Product not found: " + id));
+        productRepo.delete(p);
     }
 
-    // Helper: Convert Product → ProductResponse
-    private ProductResponse toResponse(Product p) {
-        return new ProductResponse(
-                p.getId(),
-                p.getName(),
-                p.getPrice(),
-                p.getStockQty(),
-                p.getCategory()
-        );
-    }
-
-    // Helper: Convert ProductRequest → Product
-    private Product toEntity(ProductRequest req) {
-        return new Product(
-                req.getName(),
-                req.getPrice(),
-                req.getStockQty(),
-                req.getCategory()
-        );
+    // Helper - convert name to URL-friendly slug
+    private String slugify(String name) {
+        return name.toLowerCase()
+                .replaceAll("[^a-z0-9]+", "-")
+                .replaceAll("(^-|-$)", "");
     }
 }
